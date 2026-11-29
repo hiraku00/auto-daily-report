@@ -108,6 +108,26 @@ def test_outfit_splits_each_layer_into_item_and_brand():
     assert mp.parse_outfit("|服装|上:" + "あ" * 150 + "|")["top"]["item"] == "あ" * mp.MAX_OUTFIT_CHARS
 
 
+def test_habits_read_the_cumulative_count_and_streak_from_the_header():
+    page = (
+        "| モーニングページ | 1522日目<br>(音声 -  100日目) |\n| GitHub Push | 907日目 |\n| News 検索 | 705日目 |\n"
+        "| 英語学習<br>(Anki,英会話) | 247日目<br>(朝Anki - 133日目)<br>(通算   - 494日目) |\n| 読書 | 0日目<br>(通算 105日目) |\n"
+        "| 電気学習 | 37日目 (roadmap)<br>(通算 47日目) |\n| 筋トレ 記録 | 233日目 |\n| 場所 | 自宅 |"
+    )
+    assert mp.parse_habits(page) == {
+        "morning_page": {"total": 1522, "streak": None}, "github_push": {"total": 907, "streak": None}, "news": {"total": 705, "streak": None},
+        "english": {"total": 494, "streak": 247}, "reading": {"total": 105, "streak": 0}, "electric": {"total": 47, "streak": 37},
+        "workout": {"total": 233, "streak": None},
+    }
+    # 古いページの別名と、スペース・区切りの違い
+    old = "|GitHub|310日目|\n|Newsまとめ|180日目|\n|英会話(GPT,Bing)|120日目|\n|モーニングページ|1,006 日目|"
+    assert mp.parse_habits(old) == {
+        "github_push": {"total": 310, "streak": None}, "news": {"total": 180, "streak": None},
+        "english": {"total": 120, "streak": None}, "morning_page": {"total": 1006, "streak": None},
+    }
+    assert mp.build_record(D(2026, 11, 28), page)["habits"][0] == {"key": "morning_page", "total": 1522, "streak": None}
+
+
 def test_make_record_rereads_the_header_but_keeps_the_extraction(tmp_path, monkeypatch):
     base, cache = tmp_path / "pages", str(tmp_path / "cache")
     write_page(base, D(2024, 4, 15), OLD_PAGE, month="Apr")
@@ -132,7 +152,7 @@ def test_make_record_extracts_once_and_reuses_the_saved_result(tmp_path, monkeyp
 
     record = mp.make_record(D(2024, 4, 15), str(base), cache_dir=cache)
     assert record == {"date": "2024-04-15", "startedAt": "09:53", "endedAt": "10:31", "minutes": 38, "place": "自宅（槻木）", "chars": mp.count_chars(OLD_PAGE),
-                      "outfit": {"top": EMPTY_LAYER, "middle": EMPTY_LAYER, "bottom": EMPTY_LAYER}, "yesterday": ["帰宅した"], "plan": ["洗濯物を干す"], "notes": [], "extracted": True}
+                      "outfit": {"top": EMPTY_LAYER, "middle": EMPTY_LAYER, "bottom": EMPTY_LAYER}, "habits": [{"key": "morning_page", "total": 598, "streak": None}], "yesterday": ["帰宅した"], "plan": ["洗濯物を干す"], "notes": [], "extracted": True}
     assert len(calls) == 1 and "example.com" not in calls[0]
 
     assert mp.make_record(D(2024, 4, 15), str(base), cache_dir=cache) == record
@@ -162,3 +182,48 @@ def test_cli_date_selection():
     assert morning_pages.target_dates(args())[0] == morning_pages.FIRST_PAGE
     with pytest.raises(SystemExit):
         morning_pages.target_dates(args(date_from="240502", date_to="240430"))
+
+
+def test_drinking_is_no_without_keywords_and_asks_claude_only_when_a_sentence_matches(monkeypatch):
+    from src import drinking
+    asked = []
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: asked.append(prompt) or "判定: yes\nメモ: Leo 2本")
+    header = "| 時間 | 8:50 ~ 9:32(42 m) |\n| 場所 | ビール横丁 |\n"
+    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), header + "昨日は薬局へ行った。夜は家で勉強した。") == {"status": "no", "note": ""}
+    assert asked == []  # 語が無ければ Claude を呼ばない(表のヘッダー行の語も数えない)
+    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), "夜はLeoを飲んだ。早めに寝た。") == {"status": "yes", "note": "Leo 2本"}
+    assert len(asked) == 1 and "Leoを飲んだ" in asked[0] and "早めに寝た" not in asked[0]
+    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), None) is None  # 翌朝のページが無い
+    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), "ビールを飲んだ。", ask=False) is None  # Claude を使わない実行では決めない
+    assert drinking.parse_drinking("判定: no") == {"status": "no", "note": ""}
+    assert drinking.parse_drinking("よく分からない") == {"status": "no", "note": ""}
+
+
+def test_make_record_judges_drinking_from_the_next_page_and_reuses_it(tmp_path, monkeypatch):
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 2, 3), "| 時間 | 8:00 ~ 8:30(30 min) |\n\n# 【本文】\n\nおはよう。")
+    assert "drinking" not in mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache)  # 翌朝のページが無い
+    write_page(base, D(2026, 2, 4), "# 【本文】\n\n昨日はビールを飲んだ。")
+    calls = []
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: calls.append(prompt) or "判定: yes\nメモ: ビール1缶")
+    assert mp.make_record(D(2026, 2, 3), str(base), ask_drinking=False, cache_dir=cache).get("drinking") is None  # Claude を使わない実行
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache)["drinking"] == {"status": "yes", "note": "ビール1缶"}
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache)["drinking"]["status"] == "yes" and len(calls) == 1
+
+
+def test_drinking_keywords_cover_party_words_and_long_sentences_keep_the_keyword():
+    from src import drinking
+    assert drinking.drink_sentences("昨日は久々のファイヤーチーム飲み会だった。") == ["昨日は久々のファイヤーチーム飲み会だった。"]
+    long = "あ" * 500 + "飲み会" + "い" * 500
+    assert "飲み会" in drinking.drink_sentences(long)[0] and len(drinking.drink_sentences(long)[0]) <= drinking.MAX_SENTENCE_CHARS
+
+
+def test_old_rule_version_drinking_is_judged_again(tmp_path, monkeypatch):
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 2, 3), "# 【本文】\n\nおはよう。")
+    write_page(base, D(2026, 2, 4), "# 【本文】\n\n昨日は飲み会だった。")
+    mp.save_cached({**mp.build_record(D(2026, 2, 3), "x"), "drinking": {"status": "no", "note": ""}}, cache)  # 版の無い(古い)判定
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: "判定: yes\nメモ: 飲み会")
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache)["drinking"] == {"status": "yes", "note": "飲み会"}
