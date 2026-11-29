@@ -6,7 +6,7 @@ import sys
 from src.claude_runner import ClaudeError
 from src.dashboard_sync import DashboardSyncError, send_morning_pages
 from src.morning_page import DIR_ENV, morning_page_dir
-from src.morning_pages import EXTRACT_PROMPT, make_record, needs_extraction, page_path
+from src.morning_pages import EXTRACT_PROMPT, make_drinking_only_record, make_record, needs_extraction, page_path, report_dates, save_override
 from sync_dashboard import print_summary
 
 # モーニングページの最初の日(Obsidian の 2023年6月)
@@ -55,11 +55,22 @@ def main():
     parser.add_argument("--header-only", action="store_true", help="Claude を使わず、ヘッダー（時間・場所・文字数）だけを作る。")
     parser.add_argument("--extract-all", action="store_true", help="日報のある期間（2025-12-23 以降）のページも、本文から取り出す。")
     parser.add_argument("--no-drinking", action="store_true", help="飲酒の判定で Claude を使わない（酒の語を含む日は判定しないまま）。")
+    parser.add_argument("--drinking-no-page", action="store_true", help="ページを書かなかった日の飲酒(翌朝のページから判定)も、{pageWritten: false} の記録として作って送る(dashboard が対応してから)。")
+    parser.add_argument("--mark-drinking", nargs="+", metavar="YYMMDD", help="指定した日を飲酒日(--drinking-status で no にもできる)として手で決める。判定より優先し、そのまま終了する。")
+    parser.add_argument("--drinking-status", choices=["yes", "no"], default="yes", help="--mark-drinking の値。")
+    parser.add_argument("--note", default="", help="--mark-drinking のメモ。")
     parser.add_argument("--force", action="store_true", help="保存済みの取り出しがあっても、やり直す。")
     parser.add_argument("--model", help="claude に渡すモデル（例: sonnet）。省略時は Claude Code の既定。")
     parser.add_argument("--no-sync", action="store_true", help="dashboard へ送らない。")
     parser.add_argument("--dry-run", action="store_true", help="Claude も dashboard も使わず、対象のページ数と取り出しの有無を表示するだけ。")
     args = parser.parse_args()
+
+    if args.mark_drinking:
+        for value in args.mark_drinking:
+            day = parse_date(value, "--mark-drinking")
+            save_override(day, args.drinking_status, args.note)
+            print(f"{day.isoformat()}: 飲酒の記録を手で決めました（{args.drinking_status}）。次に morning_pages.py を実行すると反映されます。")
+        return
 
     base = morning_page_dir()
     if not base or not os.path.isdir(base):
@@ -67,8 +78,9 @@ def main():
     dates = target_dates(args)
 
     if args.dry_run:
+        reports = report_dates()
         pages = [d for d in dates if os.path.exists(page_path(base, d))]
-        extract = [d for d in pages if needs_extraction(d, args.header_only, args.extract_all)]
+        extract = [d for d in pages if needs_extraction(d, args.header_only, args.extract_all, reports)]
         print(f"対象 {len(dates)} 日のうちページがある日 {len(pages)}、Claude で取り出す日 {len(extract)}、ヘッダーだけの日 {len(pages) - len(extract)}")
         print(f"（取り出しのプロンプト: {len(EXTRACT_PROMPT)} 字＋本文）")
         return
@@ -83,6 +95,11 @@ def main():
             continue
         if record is None:
             missing += 1
+            if args.drinking_no_page:
+                only = make_drinking_only_record(date, base, force=args.force, ask=not args.no_drinking, model=args.model)
+                if only:
+                    batch.append(only)
+                    print(f"{date.isoformat()}: ページ無し{drinking_text(only)}")
             continue
         done += 1
         batch.append(record)

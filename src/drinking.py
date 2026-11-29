@@ -15,17 +15,20 @@ DRINK_RE = re.compile(
     r"Chang|Leo(?![A-Za-z])|Singha|シンハ|チャーン|レオビア|beer|wine",
     re.IGNORECASE,
 )
-MAX_SENTENCES = 12
+MAX_SENTENCES = 20
+# 語を含む文の前後に付ける文の数(飲んだことは、語の無い次の文に書かれることがある)
+CONTEXT_BEFORE = 1
+CONTEXT_AFTER = 2
 MAX_SENTENCE_CHARS = 300
 # 判定の規則の版。語の一覧などを変えたら上げる(保存済みの判定のうち、古い版のものは判定し直す)
-RULES_VERSION = 2
+RULES_VERSION = 3
 MAX_NOTE_CHARS = 100
 HEADER_ROW_RE = re.compile(r"^\s*\|")
 
-DRINKING_PROMPT = """次は、モーニングページ（翌朝の {next_date} に書いたもの）のうち、酒に関わる語を含む文です。
+DRINKING_PROMPT = """次は、モーニングページ（翌朝の {next_date} に書いたもの）のうち、酒に関わる語を含む文と、その前後の文です。
 **{date} の1日**に酒を飲んだかを判定してください。
 
-- {date} に酒（ビール・ワイン・ハイボールなど）を飲んだと読めるなら yes。
+- {date} に酒（ビール・ワイン・ハイボールなど）を飲んだと読めるなら yes。飲み会・飲みに参加して「飲んでいた」「飲んだ」と読める文があれば yes。
 - 飲まなかった、飲む予定・飲みたいという話だけ、{date} 以外の日の話、酒屋や料理に使う酒、書かれていることからは言い切れない、のどれかなら no。
 - 出力は次の2行だけ。前置き・説明は書かない。
 
@@ -39,15 +42,21 @@ DRINKING_PROMPT = """次は、モーニングページ（翌朝の {next_date} �
 
 
 def drink_sentences(text):
-    """ページから、酒に関わる語を含む文(表のヘッダー行は除く)を重複なしで返す。"""
+    """ページから、酒に関わる語を含む文と、その前後の文(「少し遅れて到着。結局は22:30くらいまでは飲んでいた」のように、
+    語の無い文に飲んだことが書かれるため)を、重複なしで返す。表のヘッダー行は除く。"""
     found = []
     for line in text.replace("\r\n", "\n").split("\n"):
         if HEADER_ROW_RE.match(line):
             continue
-        for sentence in re.split(r"(?<=[。！？!?])", line):
-            sentence = sentence.strip()
-            if sentence and DRINK_RE.search(sentence) and sentence not in found:
-                found.append(_window(sentence, DRINK_RE.search(sentence).start()))
+        sentences = [x.strip() for x in re.split(r"(?<=[。！？!?])", line) if x.strip()]
+        for index, sentence in enumerate(sentences):
+            match = DRINK_RE.search(sentence)
+            if not match:
+                continue
+            for near in range(max(0, index - CONTEXT_BEFORE), min(len(sentences), index + CONTEXT_AFTER + 1)):
+                text_part = _window(sentences[near], match.start() if near == index else 0)
+                if text_part not in found:
+                    found.append(text_part)
     return found[:MAX_SENTENCES]
 
 

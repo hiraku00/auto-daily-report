@@ -210,9 +210,25 @@ def save_cached(record, cache_dir=CACHE_DIR):
         json.dump(record, f, ensure_ascii=False, indent=1)
 
 
-def needs_extraction(date, header_only=False, extract_all=False):
-    """Claude で取り出すページか。日報のある期間は、予定と実績を日報の6節目で読めるのでヘッダーだけ。"""
-    return not header_only and (extract_all or date < DAILY_REPORT_START)
+def report_dates(output_dir="outputs"):
+    """outputs/ にある日報の日付の集合(YYYY-MM-DD)。"""
+    try:
+        names = os.listdir(output_dir)
+    except FileNotFoundError:
+        return set()
+    return {m.group(1) for m in (re.fullmatch(r"daily_report_(\d{4}-\d{2}-\d{2})\.md", n) for n in names) if m}
+
+
+def lacks_report(date, reports):
+    """日報のある期間(最初の日〜最新の日報)なのに、その日の日報が無い日か。
+    画面ログが無かった日(旅行中など)は日報が作られず、予定と実績を日報の6節目で読めないので、本文から取り出す。
+    最新の日報より後の日(これから日報を作る日)は、あとで日報ができるので含めない。"""
+    return bool(reports) and DAILY_REPORT_START <= date and date.isoformat() <= max(reports) and date.isoformat() not in reports
+
+
+def needs_extraction(date, header_only=False, extract_all=False, reports=frozenset()):
+    """Claude で取り出すページか。日報のある日は、予定と実績を日報の6節目で読めるのでヘッダーだけ。日報が無い日は本文から取り出す。"""
+    return not header_only and (extract_all or date < DAILY_REPORT_START or lacks_report(date, reports))
 
 
 def make_record(date, base_dir, *, header_only=False, extract_all=False, force=False, model=None, cache_dir=CACHE_DIR, ask_drinking=True):
@@ -220,7 +236,7 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     path = page_path(base_dir, date)
     if not os.path.exists(path):
         return None
-    want = needs_extraction(date, header_only, extract_all)
+    want = needs_extraction(date, header_only, extract_all, report_dates())
     cached = load_cached(date, cache_dir)
     with open(path, encoding="utf-8") as f:
         text = f.read()
@@ -239,8 +255,44 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     return record
 
 
-def _drinking_for(date, base_dir, cached, *, force, ask, model):
-    """date の飲酒を、翌朝のページから判定する(判定済みの結果は使い回す)。翌朝のページが無ければ None。"""
+OVERRIDES_PATH = os.path.join(CACHE_DIR, "drinking_overrides.json")
+
+
+def load_overrides(path=OVERRIDES_PATH):
+    """手で決めた飲酒日 {YYYY-MM-DD: {"status": "yes"|"no", "note": 文字列}}。判定より優先する。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_override(date, status, note="", path=OVERRIDES_PATH):
+    overrides = load_overrides(path)
+    overrides[date.isoformat()] = {"status": status, "note": note}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(overrides.items())), f, ensure_ascii=False, indent=1)
+
+
+def make_drinking_only_record(date, base_dir, *, force=False, ask=True, model=None, cache_dir=CACHE_DIR, overrides=None):
+    """その日のページが無い日の飲酒の記録 {"date", "pageWritten": False, "drinking"}。翌朝のページ(または手で決めた値)が無ければ None。
+    モーニングページを書かなかった日でも、翌朝のページに前日の飲酒が書かれていることがある。"""
+    if os.path.exists(page_path(base_dir, date)):
+        return None
+    drinking = _drinking_for(date, base_dir, load_cached(date, cache_dir) if not force else None, force=force, ask=ask, model=model, overrides=overrides)
+    if drinking is None:
+        return None
+    record = {"date": date.isoformat(), "pageWritten": False, "drinking": drinking}
+    save_cached({**record, "drinkingRules": DRINKING_RULES_VERSION}, cache_dir)
+    return record
+
+
+def _drinking_for(date, base_dir, cached, *, force, ask, model, overrides=None):
+    """date の飲酒を、翌朝のページから判定する(判定済みの結果は使い回す)。翌朝のページが無ければ None。手で決めた値があればそれを使う。"""
+    overrides = load_overrides() if overrides is None else overrides
+    if date.isoformat() in overrides:
+        return overrides[date.isoformat()]
     if cached and cached.get("drinking") and cached.get("drinkingRules") == DRINKING_RULES_VERSION and not force:
         return cached["drinking"]
     next_day = date + datetime.timedelta(days=1)

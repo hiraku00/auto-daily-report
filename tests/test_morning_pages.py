@@ -191,8 +191,8 @@ def test_drinking_is_no_without_keywords_and_asks_claude_only_when_a_sentence_ma
     header = "| 時間 | 8:50 ~ 9:32(42 m) |\n| 場所 | ビール横丁 |\n"
     assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), header + "昨日は薬局へ行った。夜は家で勉強した。") == {"status": "no", "note": ""}
     assert asked == []  # 語が無ければ Claude を呼ばない(表のヘッダー行の語も数えない)
-    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), "夜はLeoを飲んだ。早めに寝た。") == {"status": "yes", "note": "Leo 2本"}
-    assert len(asked) == 1 and "Leoを飲んだ" in asked[0] and "早めに寝た" not in asked[0]
+    assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), "夜はLeoを飲んだ。早めに寝た。次の日は晴れ。さらに続く。") == {"status": "yes", "note": "Leo 2本"}
+    assert len(asked) == 1 and "Leoを飲んだ" in asked[0] and "早めに寝た" in asked[0] and "さらに続く" not in asked[0]
     assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), None) is None  # 翌朝のページが無い
     assert drinking.judge_drinking(D(2026, 11, 27), D(2026, 11, 28), "ビールを飲んだ。", ask=False) is None  # Claude を使わない実行では決めない
     assert drinking.parse_drinking("判定: no") == {"status": "no", "note": ""}
@@ -227,3 +227,39 @@ def test_old_rule_version_drinking_is_judged_again(tmp_path, monkeypatch):
     mp.save_cached({**mp.build_record(D(2026, 2, 3), "x"), "drinking": {"status": "no", "note": ""}}, cache)  # 版の無い(古い)判定
     monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: "判定: yes\nメモ: 飲み会")
     assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache)["drinking"] == {"status": "yes", "note": "飲み会"}
+
+
+def test_drinking_sentences_include_the_neighbours_of_a_keyword_sentence():
+    from src import drinking
+    text = "散歩した。シャワー浴びて、飲み会の準備をして、少し遅れて到着。結局は22:30くらいまでは飲んでいたのか。さて、調べものをした。帰った。寝た。"
+    found = drinking.drink_sentences(text)
+    assert "結局は22:30くらいまでは飲んでいたのか。" in found and "散歩した。" in found and "帰った。" not in found
+
+
+def test_days_without_a_daily_report_are_extracted_from_the_body():
+    reports = {"2026-08-23", "2026-09-09"}
+    assert mp.needs_extraction(D(2026, 8, 25), reports=reports) is True      # 日報の無い日(画面ログが無かった)
+    assert mp.needs_extraction(D(2026, 8, 23), reports=reports) is False     # 日報のある日
+    assert mp.needs_extraction(D(2026, 9, 10), reports=reports) is False     # 最新の日報より後は、これから日報ができる
+    assert mp.needs_extraction(D(2026, 8, 25), header_only=True, reports=reports) is False
+    assert mp.needs_extraction(D(2026, 8, 25)) is False                      # 日報が1件も無いときは判断しない
+
+
+def test_drinking_on_a_day_without_a_page_comes_from_the_next_page_or_a_manual_mark(tmp_path, monkeypatch):
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 8, 12), "# 【本文】\n\n昨日は二日酔いが酷く、明け方まで飲んだ。")
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: "判定: yes\nメモ: 明け方まで")
+    record = mp.make_drinking_only_record(D(2026, 8, 11), str(base), cache_dir=cache, overrides={})
+    assert record == {"date": "2026-08-11", "pageWritten": False, "drinking": {"status": "yes", "note": "明け方まで"}}
+    assert mp.make_drinking_only_record(D(2026, 8, 12), str(base), cache_dir=cache, overrides={}) is None  # ページのある日は通常の記録
+    assert mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={}) is None   # 翌朝のページも無い
+    marked = mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={"2026-08-20": {"status": "yes", "note": "手で記録"}})
+    assert marked["drinking"] == {"status": "yes", "note": "手で記録"}  # 手で決めた値は判定より優先
+
+
+def test_save_override_keeps_dates_sorted(tmp_path):
+    path = str(tmp_path / "o.json")
+    mp.save_override(D(2026, 8, 22), "yes", "昼から", path)
+    mp.save_override(D(2026, 8, 11), "yes", "", path)
+    assert list(mp.load_overrides(path)) == ["2026-08-11", "2026-08-22"]
