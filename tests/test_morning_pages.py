@@ -263,3 +263,32 @@ def test_save_override_keeps_dates_sorted(tmp_path):
     mp.save_override(D(2026, 8, 22), "yes", "昼から", path)
     mp.save_override(D(2026, 8, 11), "yes", "", path)
     assert list(mp.load_overrides(path)) == ["2026-08-11", "2026-08-22"]
+
+
+def test_drinking_reads_the_retrospective_section_first_and_the_body_only_when_the_section_has_nothing(monkeypatch):
+    from src import drinking
+    asked = []
+
+    def fake(prompt, model=None):
+        asked.append(prompt.split("# 文")[1])
+        return "判定: yes\nメモ: ハイボール" if "ハイボールを飲んだ" in asked[-1] else "判定: no"
+
+    monkeypatch.setattr(drinking, "run_claude", fake)
+    page = (
+        "# 【本文】\n\n昼生ビールとランチの候補を並べた。今日は夜は飲み会がある。\n\n# 【サマリ】\n\n"
+        "## 昨日（2/3）の振り返り\n\n- 夜は「東京ハイボール」でハイボールを飲んだ。\n\n## 今日（2/4）の状況\n\n- 夜は飲み会の予定。\n"
+    )
+    assert drinking.judge_drinking(D(2026, 2, 3), D(2026, 2, 4), page) == {"status": "yes", "note": "ハイボール"}
+    assert len(asked) == 1 and "東京ハイボール" in asked[0] and "昼生ビール" not in asked[0] and "飲み会の予定" not in asked[0]  # 節で yes なら、本文は見ない
+
+    asked.clear()
+    # 節に飲んだ記述が無い(整理で落ちた)ときは、本文の語を含む文も見る
+    dropped = "# 【本文】\n\n夜は缶ハイボールを飲んだ。\n\n## 昨日（2/3）の振り返り\n\n- お酒の飲める店で食事した。\n"
+    assert drinking.judge_drinking(D(2026, 2, 3), D(2026, 2, 4), dropped) == {"status": "yes", "note": "ハイボール"}
+    assert len(asked) == 2 and "缶ハイボール" in asked[1]
+
+    asked.clear()
+    assert drinking.judge_drinking(D(2026, 2, 3), D(2026, 2, 4), "## 昨日（2/3）の振り返り\n\n- 家で勉強した。\n") == {"status": "no", "note": ""}  # どちらにも語が無い
+    assert asked == []
+    other_day = "## 昨日（2/2）の振り返り\n\n- 飲み会に参加した。\n"
+    assert drinking.judge_drinking(D(2026, 2, 3), D(2026, 2, 4), other_day) == {"status": "no", "note": ""}  # 見出しの日付が違う

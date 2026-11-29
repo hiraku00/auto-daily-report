@@ -9,6 +9,7 @@ D 日のことは、翌朝(D+1)のページの本文・サマリに「昨日」�
 import re
 
 from src.claude_runner import run_claude
+from src.morning_page import RETRO_RE, heading_date_matches, level2_sections
 
 DRINK_RE = re.compile(
     r"飲酒|お酒|酒|飲み会|飲み屋|飲みに|飲み放題|居酒屋|二次会|打ち上げ|酔|アルコール|ジョッキ|パブ|ハッピーアワー|ビール|ワイン|ハイボール|晩酌|焼酎|日本酒|チューハイ|酎ハイ|サワー|ウイスキー|ウィスキー|カクテル|乾杯|二日酔い|"
@@ -49,7 +50,7 @@ def drink_sentences(text):
     for line in text.replace("\r\n", "\n").split("\n"):
         if HEADER_ROW_RE.match(line):
             continue
-        sentences = [x.strip() for x in re.split(r"(?<=[。！？!?])", line) if x.strip()]
+        sentences = [x.strip().lstrip("-*・ ") for x in re.split(r"(?<=[。！？!?])", line) if x.strip().lstrip("-*・ ")]
         for index, sentence in enumerate(sentences):
             match = DRINK_RE.search(sentence)
             if not match:
@@ -78,18 +79,41 @@ def parse_drinking(response):
     return {"status": "yes", "note": (note.group(1).strip() if note else "")[:MAX_NOTE_CHARS]}
 
 
+def retro_text(date, text):
+    """翌朝のページに整理された「昨日（M/D）の振り返り」の節があれば、その本文だけを返す(2026-09-05 以降のページ)。無ければ None。
+    節の見出しの日付が date でないとき(前の日にページを書かなかったなど)は、date の話ではないので空文字を返す。"""
+    for title, body in level2_sections(text):
+        if RETRO_RE.search(title) and body:
+            return body if heading_date_matches(title, date) else ""
+    return None
+
+
+def _ask(date, next_date, sentences, model):
+    prompt = DRINKING_PROMPT.replace("{weekday}", "月火水木金土日"[date.weekday()]).replace("{date}", date.isoformat()).replace("{next_date}", next_date.isoformat())
+    prompt = prompt.replace("{sentences}", "\n".join(f"- {s}" for s in sentences))
+    return parse_drinking(run_claude(prompt, model=model))
+
+
 def judge_drinking(date, next_date, next_text, model=None, ask=True):
     """date(D 日)の飲酒を、翌朝のページの本文 next_text から判定する。
 
     next_text が None(翌朝のページが無い)なら None。語を含む文が無ければ no。
-    あるのに ask=False(Claude を使わない実行)なら、決められないので None。"""
+    あるのに ask=False(Claude を使わない実行)なら、決められないので None。
+    整理された「昨日の振り返り」の節があるページは、まずその節だけを見る(予定・候補・二日酔いの話が混ざらない)。
+    節に飲んだ記述が無いときは、整理で落ちたことがあるので、本文の語を含む文も見て判定する。"""
     if next_text is None:
         return None
-    sentences = drink_sentences(next_text)
-    if not sentences:
+    retro = retro_text(date, next_text)
+    stages = [drink_sentences(next_text)] if retro is None else [drink_sentences(retro), drink_sentences(next_text)]
+    if retro == "":  # 見出しの日付が違う(date の話ではない)
+        stages = [[]]
+    if not any(stages):
         return {"status": "no", "note": ""}
     if not ask:
         return None
-    prompt = DRINKING_PROMPT.replace("{weekday}", "月火水木金土日"[date.weekday()]).replace("{date}", date.isoformat()).replace("{next_date}", next_date.isoformat())
-    prompt = prompt.replace("{sentences}", "\n".join(f"- {s}" for s in sentences))
-    return parse_drinking(run_claude(prompt, model=model))
+    for sentences in stages:
+        if sentences:
+            result = _ask(date, next_date, sentences, model)
+            if result["status"] == "yes":
+                return result
+    return {"status": "no", "note": ""}
