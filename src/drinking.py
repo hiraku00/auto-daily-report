@@ -17,19 +17,19 @@ DRINK_RE = re.compile(
 )
 MAX_SENTENCES = 20
 # 語を含む文の前後に付ける文の数(飲んだことは、語の無い次の文に書かれることがある)
-CONTEXT_BEFORE = 1
-CONTEXT_AFTER = 2
+CONTEXT_BEFORE = 0
+CONTEXT_AFTER = 1
 MAX_SENTENCE_CHARS = 300
 # 判定の規則の版。語の一覧などを変えたら上げる(保存済みの判定のうち、古い版のものは判定し直す)
-RULES_VERSION = 3
+RULES_VERSION = 5
 MAX_NOTE_CHARS = 100
 HEADER_ROW_RE = re.compile(r"^\s*\|")
 
 DRINKING_PROMPT = """次は、モーニングページ（翌朝の {next_date} に書いたもの）のうち、酒に関わる語を含む文と、その前後の文です。
-**{date} の1日**に酒を飲んだかを判定してください。
+**{date}（{weekday}曜日）の1日**に酒を飲んだかを判定してください。文は {next_date} の朝に話したものです。「今日」は {next_date}（{date} の翌日）で、その日の予定・飲み会は {date} の飲酒ではありません。「昨日」は {date} です。「月曜」「火曜」などは {next_date} から見た曜日で読み替えてください。ほかの日の飲酒は無視します。
 
-- {date} に酒（ビール・ワイン・ハイボールなど）を飲んだと読めるなら yes。飲み会・飲みに参加して「飲んでいた」「飲んだ」と読める文があれば yes。
-- 飲まなかった、飲む予定・飲みたいという話だけ、{date} 以外の日の話、酒屋や料理に使う酒、書かれていることからは言い切れない、のどれかなら no。
+- {date} に酒を飲んだ、または飲み会・飲みに参加した（行った・乾杯した・二日酔いになった）と読めるなら yes。飲んだ量や種類が書かれていなくても、参加した事実があれば yes。
+- 次のどれかだけなら no: 飲まなかったと書かれている、飲む予定・誘われた・店を探した・調べただけ、{date} 以外の日の話、酒屋や料理に使う酒、本当に何も読み取れない。
 - 出力は次の2行だけ。前置き・説明は書かない。
 
 判定: yes または no
@@ -89,6 +89,6 @@ def judge_drinking(date, next_date, next_text, model=None, ask=True):
         return {"status": "no", "note": ""}
     if not ask:
         return None
-    prompt = DRINKING_PROMPT.replace("{date}", date.isoformat()).replace("{next_date}", next_date.isoformat())
+    prompt = DRINKING_PROMPT.replace("{weekday}", "月火水木金土日"[date.weekday()]).replace("{date}", date.isoformat()).replace("{next_date}", next_date.isoformat())
     prompt = prompt.replace("{sentences}", "\n".join(f"- {s}" for s in sentences))
     return parse_drinking(run_claude(prompt, model=model))

@@ -233,7 +233,7 @@ def test_drinking_sentences_include_the_neighbours_of_a_keyword_sentence():
     from src import drinking
     text = "散歩した。シャワー浴びて、飲み会の準備をして、少し遅れて到着。結局は22:30くらいまでは飲んでいたのか。さて、調べものをした。帰った。寝た。"
     found = drinking.drink_sentences(text)
-    assert "結局は22:30くらいまでは飲んでいたのか。" in found and "散歩した。" in found and "帰った。" not in found
+    assert "結局は22:30くらいまでは飲んでいたのか。" in found and "散歩した。" not in found and "さて、調べものをした。" not in found
 
 
 def test_days_without_a_daily_report_are_extracted_from_the_body():
