@@ -33,6 +33,11 @@ def target_dates(args):
     return [start + datetime.timedelta(days=i) for i in range((end - start).days + 1)]
 
 
+def drinking_text(record):
+    drinking = record.get("drinking")
+    return f" 飲酒:{drinking['status']}{'（' + drinking['note'] + '）' if drinking['note'] else ''}" if drinking else ""
+
+
 def flush(batch, no_sync):
     if not batch or no_sync:
         return
@@ -49,6 +54,7 @@ def main():
     parser.add_argument("--to", dest="date_to", help="期間の最後の日（YYMMDD形式）。省略時は前日。")
     parser.add_argument("--header-only", action="store_true", help="Claude を使わず、ヘッダー（時間・場所・文字数）だけを作る。")
     parser.add_argument("--extract-all", action="store_true", help="日報のある期間（2025-12-23 以降）のページも、本文から取り出す。")
+    parser.add_argument("--no-drinking", action="store_true", help="飲酒の判定で Claude を使わない（酒の語を含む日は判定しないまま）。")
     parser.add_argument("--force", action="store_true", help="保存済みの取り出しがあっても、やり直す。")
     parser.add_argument("--model", help="claude に渡すモデル（例: sonnet）。省略時は Claude Code の既定。")
     parser.add_argument("--no-sync", action="store_true", help="dashboard へ送らない。")
@@ -70,7 +76,7 @@ def main():
     done, failed, missing, batch = 0, [], 0, []
     for date in dates:
         try:
-            record = make_record(date, base, header_only=args.header_only, extract_all=args.extract_all, force=args.force, model=args.model)
+            record = make_record(date, base, header_only=args.header_only, extract_all=args.extract_all, force=args.force, model=args.model, ask_drinking=not args.no_drinking)
         except ClaudeError as e:
             print(f"{date.isoformat()}: 取り出せませんでした: {e}")
             failed.append(date)
@@ -80,7 +86,7 @@ def main():
             continue
         done += 1
         batch.append(record)
-        print(f"{date.isoformat()}: {'取り出し' if record['extracted'] else 'ヘッダーのみ'}（昨日{len(record['yesterday'])}・予定{len(record['plan'])}・気がかり{len(record['notes'])}）")
+        print(f"{date.isoformat()}: {'取り出し' if record['extracted'] else 'ヘッダーのみ'}（昨日{len(record['yesterday'])}・予定{len(record['plan'])}・気がかり{len(record['notes'])}）{drinking_text(record)}")
         if len(batch) >= SEND_EVERY:
             flush(batch, args.no_sync)
             batch = []

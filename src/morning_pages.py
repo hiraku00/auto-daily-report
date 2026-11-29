@@ -12,6 +12,7 @@ import os
 import re
 
 from src.claude_runner import run_claude
+from src.drinking import RULES_VERSION as DRINKING_RULES_VERSION, judge_drinking
 from src.morning_page import page_body
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
@@ -30,6 +31,16 @@ MAX_OUTFIT_CHARS = 100
 OUTFIT_LAYERS = {"上": "top", "中": "middle", "下": "bottom"}
 # 「中:- (-)」のように、着ていない段を埋める記号だけの値(半角・全角のハイフン、長音、ダッシュ)
 OUTFIT_BLANK_RE = re.compile(r"[-－ー―‐–—]*")
+# ヘッダーの習慣の欄(「◯日目」の累計)。欄の名前は時期で変わるので、別名をまとめて1つの習慣として読む
+HABIT_LABELS = {
+    "github_push": ("GitHub Push", "GitHub"),
+    "news": ("News 検索", "Newsまとめ"),
+    "english": ("英語学習", "英会話"),
+    "reading": ("読書",),
+    "electric": ("電気学習",),
+    "workout": ("筋トレ",),
+    "morning_page": ("モーニングページ",),
+}
 
 EXTRACT_PROMPT = """あなたは、本人が朝に書いた（話した）モーニングページ1枚から、書かれていることを整理するアシスタントです。
 出力は次の3つの小見出しだけ。前置き・説明・コードブロックは書かない。日本語で、書かれていないことを推測で足さない。
@@ -109,6 +120,27 @@ def parse_outfit(text):
     return outfit
 
 
+def parse_habits(text):
+    """ヘッダーの表の習慣の欄を {habit: {"total": 累計, "streak": 連続日数 or None}} で読む。欄が無い習慣は含めない。
+    欄は `907日目` や `0日目<br>(通算 105日目)`、`37日目 (roadmap)<br>(通算 47日目)` の形。
+    「通算」があればそれが累計で、先頭の数は連続日数(streak)。無ければ先頭の数が累計(streak は None)。
+    「その日にやったか」はここでは決めない(前後のページの累計の差で、dashboard が決める)。"""
+    habits = {}
+    for row in re.finditer(r"^\|\s*([^|\n]*?)\s*\|([^|\n]*)\|", text, flags=re.MULTILINE):
+        label = re.sub(r"<br\s*/?>.*", "", row.group(1)).strip()
+        key = next((k for k, names in HABIT_LABELS.items() if any(label.startswith(n) for n in names)), None)
+        if key is None or key in habits:
+            continue
+        cell = row.group(2)
+        first = re.match(r"\s*(\d[\d,]*)\s*日目", cell)
+        total = re.search(r"通算\s*[-ー:：]?\s*(\d[\d,]*)\s*日目", cell)
+        if total:
+            habits[key] = {"total": int(total.group(1).replace(",", "")), "streak": int(first.group(1).replace(",", "")) if first else None}
+        elif first:
+            habits[key] = {"total": int(first.group(1).replace(",", "")), "streak": None}
+    return habits
+
+
 def _outfit_text(value):
     """服装の品名・ブランドの1つ。「-」だけなら空文字"""
     value = value.strip()
@@ -152,7 +184,7 @@ def build_record(date, text, extraction=None):
     started, ended, minutes, place = parse_header(text)
     record = {
         "date": date.isoformat(), "startedAt": started, "endedAt": ended, "minutes": minutes, "place": place,
-        "chars": count_chars(text), "outfit": parse_outfit(text),
+        "chars": count_chars(text), "outfit": parse_outfit(text), "habits": [{"key": k, **v} for k, v in parse_habits(text).items()],
         "yesterday": [], "plan": [], "notes": [], "extracted": extraction is not None,
     }
     if extraction is not None:
@@ -183,7 +215,7 @@ def needs_extraction(date, header_only=False, extract_all=False):
     return not header_only and (extract_all or date < DAILY_REPORT_START)
 
 
-def make_record(date, base_dir, *, header_only=False, extract_all=False, force=False, model=None, cache_dir=CACHE_DIR):
+def make_record(date, base_dir, *, header_only=False, extract_all=False, force=False, model=None, cache_dir=CACHE_DIR, ask_drinking=True):
     """1ページ分の記録を作る(取り出し済みのキャッシュがあれば、取り出しはやり直さない)。ページが無ければ None。"""
     path = page_path(base_dir, date)
     if not os.path.exists(path):
@@ -200,5 +232,21 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     else:
         extraction = None
     record = build_record(date, text, extraction)
-    save_cached(record, cache_dir)
+    drinking = _drinking_for(date, base_dir, cached, force=force, ask=ask_drinking, model=model)
+    if drinking is not None:
+        record["drinking"] = drinking
+    save_cached({**record, "drinkingRules": DRINKING_RULES_VERSION} if drinking is not None else record, cache_dir)
     return record
+
+
+def _drinking_for(date, base_dir, cached, *, force, ask, model):
+    """date の飲酒を、翌朝のページから判定する(判定済みの結果は使い回す)。翌朝のページが無ければ None。"""
+    if cached and cached.get("drinking") and cached.get("drinkingRules") == DRINKING_RULES_VERSION and not force:
+        return cached["drinking"]
+    next_day = date + datetime.timedelta(days=1)
+    path = page_path(base_dir, next_day)
+    next_text = None
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            next_text = f.read()
+    return judge_drinking(date, next_day, next_text, model=model, ask=ask)
