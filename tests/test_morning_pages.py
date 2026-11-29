@@ -255,7 +255,7 @@ def test_drinking_on_a_day_without_a_page_comes_from_the_next_page_or_a_manual_m
     assert mp.make_drinking_only_record(D(2026, 8, 12), str(base), cache_dir=cache, overrides={}) is None  # ページのある日は通常の記録
     assert mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={}) is None   # 翌朝のページも無い
     marked = mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={"2026-08-20": {"status": "yes", "note": "手で記録"}})
-    assert marked["drinking"] == {"status": "yes", "note": "手で記録"}  # 手で決めた値は判定より優先
+    assert marked["drinking"] == {"status": "yes", "note": "手で記録", "manual": True}  # 手で決めた値は判定より優先
 
 
 def test_save_override_keeps_dates_sorted(tmp_path):
