@@ -292,7 +292,7 @@ def _drinking_for(date, base_dir, cached, *, force, ask, model, overrides=None):
     """date の飲酒を、翌朝のページから判定する(判定済みの結果は使い回す)。翌朝のページが無ければ None。手で決めた値があればそれを使う。"""
     overrides = load_overrides() if overrides is None else overrides
     if date.isoformat() in overrides:
-        return overrides[date.isoformat()]
+        return {**overrides[date.isoformat()], "manual": True}  # dashboard は manual: true を、画面から手で直した値として保存する
     if cached and cached.get("drinking") and cached.get("drinkingRules") == DRINKING_RULES_VERSION and not force:
         return cached["drinking"]
     next_day = date + datetime.timedelta(days=1)
