@@ -18,6 +18,8 @@ from dotenv import load_dotenv
 
 ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
 DIR_ENV = "MORNING_PAGE_DIR"
+# 2023〜2025年のフォルダの月の名前
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 # 1つの節が長すぎるとプロンプトが膨らむので、この文字数で切る（ふだんは長くても6,000字程度）
 MAX_SECTION_CHARS = 8000
 
@@ -76,7 +78,13 @@ def morning_page_dir():
 
 
 def page_path(base_dir, date):
-    return os.path.join(base_dir, f"{date:%Y}", f"{date:%m}", f"{date:%d}.md")
+    """2023〜2025年のフォルダは月が英語名(Jan〜Dec)、2026年は数字。どちらもあれば存在する方を返す。
+    どちらも無ければ、存在しないパスを返す(呼び出し側が有無で判定する)。"""
+    candidates = [
+        os.path.join(base_dir, f"{date:%Y}", month, f"{date:%d}.md")
+        for month in (MONTHS[date.month - 1], f"{date:%m}")
+    ]
+    return next((path for path in candidates if os.path.exists(path)), candidates[0])
 
 
 def level2_sections(text):

@@ -13,11 +13,10 @@ import re
 
 from src.claude_runner import run_claude
 from src.drinking import RULES_VERSION as DRINKING_RULES_VERSION, judge_drinking
-from src.morning_page import page_body
+from src.morning_page import page_body, page_path
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
 DAILY_REPORT_START = datetime.date(2025, 12, 23)
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 CACHE_DIR = os.path.join("outputs", "morning_pages")
 # 1ページの所要時間がこれを超えるときは、ヘッダーの書き間違い（日付をまたぐなど）として使わない
 MAX_MINUTES = 240
@@ -58,15 +57,6 @@ EXTRACT_PROMPT = """あなたは、本人が朝に書いた（話した）モー
 
 {body}
 """
-
-
-def page_path(base_dir, date):
-    """2023〜2025年のフォルダは月が英語名(Jan〜Dec)、2026年は数字。どちらもあれば存在する方を返す。"""
-    candidates = [
-        os.path.join(base_dir, f"{date:%Y}", month, f"{date:%d}.md")
-        for month in (MONTHS[date.month - 1], f"{date:%m}")
-    ]
-    return next((path for path in candidates if os.path.exists(path)), candidates[0])
 
 
 def parse_header(text):
@@ -231,7 +221,7 @@ def needs_extraction(date, header_only=False, extract_all=False, reports=frozens
     return not header_only and (extract_all or date < DAILY_REPORT_START or lacks_report(date, reports))
 
 
-def make_record(date, base_dir, *, header_only=False, extract_all=False, force=False, model=None, cache_dir=CACHE_DIR, ask_drinking=True):
+def make_record(date, base_dir, *, header_only=False, extract_all=False, force=False, model=None, cache_dir=CACHE_DIR, ask_drinking=True, overrides=None):
     """1ページ分の記録を作る(取り出し済みのキャッシュがあれば、取り出しはやり直さない)。ページが無ければ None。"""
     path = page_path(base_dir, date)
     if not os.path.exists(path):
@@ -240,7 +230,8 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     cached = load_cached(date, cache_dir)
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    if cached and not force and cached["extracted"]:
+    # ページ無しの飲酒だけの記録(make_drinking_only_record)を保存した日は、"extracted" が無い
+    if cached and not force and cached.get("extracted"):
         # 取り出し(Claude)の結果だけを使い回し、ヘッダーは毎回読み直す(あとで足した服装などを反映する)
         extraction = {key: cached[key] for key in ("yesterday", "plan", "notes")}
     elif want:
@@ -248,10 +239,10 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     else:
         extraction = None
     record = build_record(date, text, extraction)
-    drinking = _drinking_for(date, base_dir, cached, force=force, ask=ask_drinking, model=model)
+    drinking, judged = _drinking_for(date, base_dir, cached, force=force, ask=ask_drinking, model=model, overrides=overrides)
     if drinking is not None:
         record["drinking"] = drinking
-    save_cached({**record, "drinkingRules": DRINKING_RULES_VERSION} if drinking is not None else record, cache_dir)
+    save_cached(_with_judgement(record, judged), cache_dir)
     return record
 
 
@@ -280,25 +271,47 @@ def make_drinking_only_record(date, base_dir, *, force=False, ask=True, model=No
     モーニングページを書かなかった日でも、翌朝のページに前日の飲酒が書かれていることがある。"""
     if os.path.exists(page_path(base_dir, date)):
         return None
-    drinking = _drinking_for(date, base_dir, load_cached(date, cache_dir) if not force else None, force=force, ask=ask, model=model, overrides=overrides)
+    drinking, judged = _drinking_for(date, base_dir, load_cached(date, cache_dir), force=force, ask=ask, model=model, overrides=overrides)
     if drinking is None:
         return None
     record = {"date": date.isoformat(), "pageWritten": False, "drinking": drinking}
-    save_cached({**record, "drinkingRules": DRINKING_RULES_VERSION}, cache_dir)
+    if judged is not None:
+        save_cached(_with_judgement(record, judged), cache_dir)
     return record
 
 
+def _with_judgement(record, judged):
+    """キャッシュに保存する形。飲酒は判定の結果だけを入れ、手で決めた値(override)は入れない。
+    override を入れると、drinking_overrides.json から消しても、キャッシュの手の値が判定として使われ続けるため。"""
+    saved = {key: value for key, value in record.items() if key != "drinking"}
+    if judged is not None:
+        saved.update(drinking=judged, drinkingRules=DRINKING_RULES_VERSION)
+    return saved
+
+
+def _cached_judgement(cached, force):
+    """保存済みの判定のうち、今の規則の版で判定したもの。手で決めた値(以前の版はキャッシュに入れていた)は使わない。"""
+    if force or not cached or cached.get("drinkingRules") != DRINKING_RULES_VERSION:
+        return None
+    drinking = cached.get("drinking")
+    return drinking if drinking and not drinking.get("manual") else None
+
+
 def _drinking_for(date, base_dir, cached, *, force, ask, model, overrides=None):
-    """date の飲酒を、翌朝のページから判定する(判定済みの結果は使い回す)。翌朝のページが無ければ None。手で決めた値があればそれを使う。"""
+    """date の飲酒を (送る値, 判定の結果) で返す。手で決めた値があれば、送る値はそれ(判定の結果は保存済みのものだけ)。
+    判定は翌朝のページから行い、判定済みの結果は使い回す。翌朝のページが無ければ判定の結果は None。"""
     overrides = load_overrides() if overrides is None else overrides
-    if date.isoformat() in overrides:
-        return {**overrides[date.isoformat()], "manual": True}  # dashboard は manual: true を、画面から手で直した値として保存する
-    if cached and cached.get("drinking") and cached.get("drinkingRules") == DRINKING_RULES_VERSION and not force:
-        return cached["drinking"]
+    judged = _cached_judgement(cached, force)
+    override = overrides.get(date.isoformat())
+    if override is not None:
+        return {**override, "manual": True}, judged  # dashboard は manual: true を、画面から手で直した値として保存する
+    if judged is not None:
+        return judged, judged
     next_day = date + datetime.timedelta(days=1)
     path = page_path(base_dir, next_day)
     next_text = None
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             next_text = f.read()
-    return judge_drinking(date, next_day, next_text, model=model, ask=ask)
+    judged = judge_drinking(date, next_day, next_text, model=model, ask=ask)
+    return judged, judged

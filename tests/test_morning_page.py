@@ -74,8 +74,8 @@ RETRO_PAGE = """# 【本文】
 """
 
 
-def write_page(base, date, text):
-    folder = base / f"{date:%Y}" / f"{date:%m}"
+def write_page(base, date, text, month=None):
+    folder = base / f"{date:%Y}" / (month or f"{date:%m}")
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{date:%d}.md").write_text(text, encoding="utf-8")
 
@@ -98,6 +98,16 @@ def test_loads_plan_from_the_day_and_retro_from_the_next_morning(tmp_path):
     assert "自転車" in context.thoughts
     assert context.notices == []
     assert context.source_line() == "> モーニングページ: 当日朝（3/10）の予定・翌朝（3/11）の振り返り"
+
+
+def test_reads_pages_in_english_month_folders_across_the_new_year(tmp_path):
+    # 2025年のフォルダは月が英語名(Dec)、2026年は数字(01)。年をまたぐ 12/31 の日報は両方を読む
+    day = datetime.date(2025, 12, 31)
+    write_page(tmp_path, day, PLAN_PAGE.replace("3/10・火", "12/31・水"), month="Dec")
+    write_page(tmp_path, datetime.date(2026, 1, 1), RETRO_PAGE.replace("3/10・火", "12/31・水"))
+    context = load_morning_context(day, str(tmp_path))
+    assert "図書館" in context.plan and "カレー" in context.retro
+    assert context.source_line() == "> モーニングページ: 当日朝（12/31）の予定・翌朝（1/1）の振り返り"
 
 
 def test_missing_next_morning_keeps_the_plan_and_says_why(tmp_path):

@@ -1,5 +1,6 @@
 import argparse
 import datetime
+import json
 import os
 import sys
 
@@ -256,6 +257,48 @@ def test_drinking_on_a_day_without_a_page_comes_from_the_next_page_or_a_manual_m
     assert mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={}) is None   # 翌朝のページも無い
     marked = mp.make_drinking_only_record(D(2026, 8, 20), str(base), cache_dir=cache, overrides={"2026-08-20": {"status": "yes", "note": "手で記録"}})
     assert marked["drinking"] == {"status": "yes", "note": "手で記録", "manual": True}  # 手で決めた値は判定より優先
+
+
+def test_page_written_after_a_drinking_only_record_is_read_normally(tmp_path, monkeypatch):
+    # ページ無しの日の飲酒だけを保存した後で、その日のページを書き足しても落ちない("extracted" が無いキャッシュ)
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 8, 12), "# 【本文】\n\n昨日はビールを飲んだ。")
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: "判定: yes\nメモ: ビール")
+    assert mp.make_drinking_only_record(D(2026, 8, 11), str(base), cache_dir=cache, overrides={})["pageWritten"] is False
+    write_page(base, D(2026, 8, 11), "|時間|8:00 ~ 8:30|\n")
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: pytest.fail("判定済みなので呼ばない"))
+    record = mp.make_record(D(2026, 8, 11), str(base), cache_dir=cache, overrides={})
+    assert record["startedAt"] == "08:00" and record["drinking"] == {"status": "yes", "note": "ビール"}
+
+
+def test_removing_a_manual_mark_brings_back_the_judgement(tmp_path, monkeypatch):
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 2, 3), "# 【本文】\n\nおはよう。")
+    write_page(base, D(2026, 2, 4), "# 【本文】\n\n昨日はビールを飲んだ。")
+    calls = []
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: calls.append(prompt) or "判定: yes\nメモ: ビール")
+    marked = {"2026-02-03": {"status": "no", "note": "ノンアル"}}
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache, overrides=marked)["drinking"] == {"status": "no", "note": "ノンアル", "manual": True}
+    assert "manual" not in json.dumps(mp.load_cached(D(2026, 2, 3), cache), ensure_ascii=False)  # 手の値はキャッシュに入れない
+    # override を消すと判定に戻る
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache, overrides={})["drinking"] == {"status": "yes", "note": "ビール"}
+    # 判定の結果は、override がある間も保存したまま使い回す
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache, overrides=marked)["drinking"]["manual"] is True
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache, overrides={})["drinking"] == {"status": "yes", "note": "ビール"}
+    assert len(calls) == 1
+
+
+def test_manual_values_saved_by_older_versions_are_not_reused_as_judgements(tmp_path, monkeypatch):
+    from src import drinking
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    write_page(base, D(2026, 2, 3), "# 【本文】\n\nおはよう。")
+    write_page(base, D(2026, 2, 4), "# 【本文】\n\n昨日はビールを飲んだ。")
+    # 以前の版は、手で決めた値を今の規則の版の判定としてキャッシュに入れていた
+    mp.save_cached({**mp.build_record(D(2026, 2, 3), "x"), "drinking": {"status": "no", "note": "", "manual": True}, "drinkingRules": drinking.RULES_VERSION}, cache)
+    monkeypatch.setattr(drinking, "run_claude", lambda prompt, model=None: "判定: yes\nメモ: ビール")
+    assert mp.make_record(D(2026, 2, 3), str(base), cache_dir=cache, overrides={})["drinking"] == {"status": "yes", "note": "ビール"}
 
 
 def test_save_override_keeps_dates_sorted(tmp_path):
