@@ -41,33 +41,37 @@ def append_log(app_name, text):
     
     print(f"[{timestamp}] Saved log for {app_name}")
 
-def main_loop():
+
+INTERVAL_SECONDS = 60
+
+
+def capture_once():
+    """画面を1回読み、テキストがあればログに追記する。"""
+    app_name = get_active_window_info()
+    text = get_screen_text()
+    if text.strip():  # Only log if there is text
+        append_log(app_name, text)
+    else:
+        print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] No text detected in {app_name}")
+
+
+def main_loop(sleep=time.sleep):
     print("Starting Auto Daily Report Tool...")
     print("Press Ctrl+C to stop.")
     ensure_log_dir()
-    
+
     try:
         while True:
-            # Capture data
-            app_name = get_active_window_info()
-            text = get_screen_text()
-            
-            # Log data
-            if text.strip(): # Only log if there is text
-                append_log(app_name, text)
-            else:
-                 print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] No text detected in {app_name}")
-
-            # Wait for 60 seconds
-            time.sleep(60)
-            
+            # 1回の失敗(画面の読み取り・ファイルの書き込みなど)で常駐を止めず、次の回で続ける
+            try:
+                capture_once()
+            except Exception as e:
+                print(f"\n[{datetime.datetime.now().strftime('%H:%M:%S')}] An unexpected error occurred: {e}（次の回で続けます）")
+            sleep(INTERVAL_SECONDS)
     except KeyboardInterrupt:
         print("\nStopping tool.")
         sys.exit(0)
-    except Exception as e:
-        print(f"\nAn unexpected error occurred: {e}")
-        # Optionally log the error to a file
-        time.sleep(60) # Wait before retrying to avoid rapid failure loops
+
 
 if __name__ == "__main__":
     main_loop()
