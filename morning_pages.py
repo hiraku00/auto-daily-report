@@ -103,7 +103,7 @@ def main():
             continue
         done += 1
         batch.append(record)
-        print(f"{date.isoformat()}: {'取り出し' if record['extracted'] else 'ヘッダーのみ'}（昨日{len(record['yesterday'])}・予定{len(record['plan'])}・気がかり{len(record['notes'])}）{drinking_text(record)}")
+        print(f"{date.isoformat()}: {'服装のみ（枠だけのページ）' if record.get('outfitOnly') else '取り出し' if record['extracted'] else 'ヘッダーのみ'}（昨日{len(record['yesterday'])}・予定{len(record['plan'])}・気がかり{len(record['notes'])}）{drinking_text(record)}")
         if len(batch) >= SEND_EVERY:
             flush(batch, args.no_sync)
             batch = []

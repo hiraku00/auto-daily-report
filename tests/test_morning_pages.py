@@ -335,3 +335,43 @@ def test_drinking_reads_the_retrospective_section_first_and_the_body_only_when_t
     assert asked == []
     other_day = "## 昨日（2/2）の振り返り\n\n- 飲み会に参加した。\n"
     assert drinking.judge_drinking(D(2026, 2, 3), D(2026, 2, 4), other_day) == {"status": "no", "note": ""}  # 見出しの日付が違う
+
+
+FRAME = """---
+created: 2026-12-19
+---
+
+| 時間 | : ~ :( m) |
+|---|---|
+| 場所 |  |
+| モーニングページ | 1540日目<br>(音声 -  118日目) |
+| 服装 | {outfit} |
+| 文字数 |  |
+
+# 【本文】
+
+# 【サマリ】
+"""
+
+
+def test_a_template_frame_is_only_an_outfit_day_and_sends_nothing_else(tmp_path, monkeypatch):
+    base, cache = tmp_path / "pages", str(tmp_path / "cache")
+    monkeypatch.setattr(mp, "run_claude", lambda prompt, model=None: pytest.fail("枠だけのページは Claude を使わない"))
+    write_page(base, D(2026, 12, 17), FRAME.format(outfit="上:白シャツ(MB)<br>中:<br>下:カーゴショーツ(UNIQLO)"))
+    record = mp.make_record(D(2026, 12, 17), str(base), cache_dir=cache, ask_drinking=False)
+    assert record == {"date": "2026-12-17", "outfitOnly": True, "yesterday": [], "plan": [], "notes": [], "extracted": False,
+                      "outfit": {"top": {"item": "白シャツ", "brand": "MB"}, "middle": EMPTY_LAYER, "bottom": {"item": "カーゴショーツ", "brand": "UNIQLO"}}}
+    assert "habits" not in record and "chars" not in record
+    # 服装も空の枠は、ページ無しと同じ(飲酒だけの記録の対象にもなる)
+    write_page(base, D(2026, 12, 18), FRAME.format(outfit="上:<br>中:<br>下:"))
+    assert mp.make_record(D(2026, 12, 18), str(base), cache_dir=cache, ask_drinking=False) is None
+    # 書き足せば、普通のページになる
+    write_page(base, D(2026, 12, 17), FRAME.format(outfit="上:白シャツ(MB)").replace(": ~ :( m)", "08:00 ~ 08:30(30 m)"))
+    again = mp.make_record(D(2026, 12, 17), str(base), cache_dir=cache, ask_drinking=False)
+    assert "outfitOnly" not in again and again["startedAt"] == "08:00"
+
+
+def test_frame_detection_ignores_headings_but_not_a_body_or_a_place():
+    assert mp.is_frame_only(FRAME.format(outfit=""))
+    assert not mp.is_frame_only(FRAME.format(outfit="").replace("# 【サマリ】", "# 【サマリ】\n- 今日は洗濯"))
+    assert not mp.is_frame_only(FRAME.format(outfit="").replace("| 場所 |  |", "| 場所 | 自宅 |"))
