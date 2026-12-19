@@ -169,6 +169,23 @@ def extract_page(date, text, model=None):
     return parse_extraction(run_claude(EXTRACT_PROMPT.replace("{date}", date.isoformat()).replace("{body}", body), model=model))
 
 
+def is_frame_only(text):
+    """時間・場所・本文のどれも書かれていない、枠(テンプレート)だけのページか。見出しの行は本文に数えない。"""
+    started, ended, minutes, place = parse_header(text)
+    if started or ended or minutes or place:
+        return False
+    return not re.sub(r"^#{1,6}.*$", "", page_body(text, limit=10**7), flags=re.MULTILINE).strip()
+
+
+def build_outfit_only_record(date, text):
+    """枠だけのページの記録。服装を書いていれば、服装だけを送る({outfitOnly: true})。書いていなければ None(書かなかった日)。
+    枠の習慣の累計・文字数は、前の日のテンプレートの値が残っているだけなので送らない。"""
+    outfit = parse_outfit(text)
+    if not any(layer["item"] or layer["brand"] for layer in outfit.values()):
+        return None
+    return {"date": date.isoformat(), "outfitOnly": True, "outfit": outfit, "yesterday": [], "plan": [], "notes": [], "extracted": False}
+
+
 def build_record(date, text, extraction=None):
     """dashboard へ送る1ページ分。extraction が None ならヘッダーだけ(extracted=False)。"""
     started, ended, minutes, place = parse_header(text)
@@ -230,6 +247,16 @@ def make_record(date, base_dir, *, header_only=False, extract_all=False, force=F
     cached = load_cached(date, cache_dir)
     with open(path, encoding="utf-8") as f:
         text = f.read()
+    # 枠だけのページ(時間・場所・本文が空): 服装があれば服装だけ送り、無ければ書かなかった日として扱う(Claude も使わない)
+    if is_frame_only(text):
+        record = build_outfit_only_record(date, text)
+        if record is None:
+            return None
+        drinking, judged = _drinking_for(date, base_dir, cached, force=force, ask=ask_drinking, model=model, overrides=overrides)
+        if drinking is not None:
+            record["drinking"] = drinking
+        save_cached(_with_judgement(record, judged), cache_dir)
+        return record
     # ページ無しの飲酒だけの記録(make_drinking_only_record)を保存した日は、"extracted" が無い
     if cached and not force and cached.get("extracted"):
         # 取り出し(Claude)の結果だけを使い回し、ヘッダーは毎回読み直す(あとで足した服装などを反映する)
@@ -269,8 +296,13 @@ def save_override(date, status, note="", path=OVERRIDES_PATH):
 def make_drinking_only_record(date, base_dir, *, force=False, ask=True, model=None, cache_dir=CACHE_DIR, overrides=None):
     """その日のページが無い日の飲酒の記録 {"date", "pageWritten": False, "drinking"}。翌朝のページ(または手で決めた値)が無ければ None。
     モーニングページを書かなかった日でも、翌朝のページに前日の飲酒が書かれていることがある。"""
-    if os.path.exists(page_path(base_dir, date)):
-        return None
+    path = page_path(base_dir, date)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        # 枠だけで服装も無いページは、書かなかった日と同じに扱う
+        if not (is_frame_only(text) and build_outfit_only_record(date, text) is None):
+            return None
     drinking, judged = _drinking_for(date, base_dir, load_cached(date, cache_dir), force=force, ask=ask, model=model, overrides=overrides)
     if drinking is None:
         return None
