@@ -63,7 +63,7 @@ Obsidian のモーニングページ（`YYYY/MM/DD.md` の形で日ごとに置�
 python main.py
 ```
 
-実行中は `logs/` ディレクトリに `daily_log_YYYY-MM-DD.jsonl` が生成され、1分ごとに追記されます。
+実行中は `logs/YYMM/`（月が変わると自動で作成）に `daily_log_YYYY-MM-DD.jsonl` が生成され、1分ごとに追記されます。
 
 ### 日報の生成 (業務終了時)
 
@@ -89,7 +89,7 @@ python daily_report.py --from 261020 --to 261024
 * 複数の `--date` や `--from`/`--to` では古い日から順に1日ずつ作ります。日報が既にある日は飛ばし（`--force` で作り直し）、ログが無いなどで作れない日があっても残りの日は続けて、最後に作成・省略・失敗の件数を表示します。失敗した日があると終了コードは 1 です。
 * 期間に日曜や月末が入っていれば、その日の日報を作った時点で週・月のサマリも作ります。
 
-1. その日のログ（`logs/daily_log_YYYY-MM-DD.jsonl`）を30分ごとに要約し、カレンダー予定と合わせて `templates/report_prompt_template.md` からプロンプトを作ります。記録期間・キャプチャ回数・ログ欠落はプログラムが正確に計算します。
+1. その日のログ（`logs/YYMM/daily_log_YYYY-MM-DD.jsonl`）を30分ごとに要約し、カレンダー予定と合わせて `templates/report_prompt_template.md` からプロンプトを作ります。記録期間・キャプチャ回数・ログ欠落はプログラムが正確に計算します。
 2. `claude -p` にプロンプトを渡し、日報の本文（`## 1.`〜`## 5.`）を書かせます（1〜2分程度）。
 3. 見出しを付けます。
 4. `MORNING_PAGE_DIR` があれば、できた日報とモーニングページを `claude -p` に渡し、6節目「予定と振り返り」だけを書かせて末尾に付けます（下の「モーニングページの6節目」）。書けなくても1〜5節の日報はそのまま保存します。
@@ -97,7 +97,7 @@ python daily_report.py --from 261020 --to 261024
 6. `MORNING_PAGE_DIR` があれば、翌朝（D+1）のモーニングページの記録（時間・場所・服装・文字数）も作り、dashboard の「モーニングページ」画面へ送ります（下の「モーニングページ1枚ごとの記録」）。`--morning-only` で6節目を付け直したときも作り直すので、翌朝のページを書き足した後の時間・文字数が反映されます。
 7. 日曜の日報ならその週、月末の日報ならその月のサマリを作って dashboard へ送ります（下の「週・月のサマリ」）。その日の日報を作り忘れても、次に日報を作ったときに、終わった直前の週・月のサマリがまだ無ければ作ります。`--no-summary` で作りません。
 
-* 作業ログ（jsonl）のうち日報に入れたくない行は、`daily_report.py` を実行する前に `logs/daily_log_YYYY-MM-DD.jsonl` から消してください。Claude にはログの要約を渡し、dashboard には日報とサマリの Markdown だけを送ります（jsonl は送りません）。
+* 作業ログ（jsonl）のうち日報に入れたくない行は、`daily_report.py` を実行する前に `logs/YYMM/daily_log_YYYY-MM-DD.jsonl` から消してください。Claude にはログの要約を渡し、dashboard には日報とサマリの Markdown だけを送ります（jsonl は送りません）。
 
 * `claude -p` はログイン中のサブスクリプションで動くため、API の従量課金はかかりません（サブスクリプションの使用量には数えられます）。環境変数 `ANTHROPIC_API_KEY` は渡さないようにしています。
 * Claude Code の通常のログインは、ときどき `OAuth session expired and could not be refreshed` で切れます。切れないようにするには、長期トークン（約1年有効）を作って macOS のキーチェーンに保存しておきます。`daily_report.py` はキーチェーンにトークンがあれば `CLAUDE_CODE_OAUTH_TOKEN` として `claude` に渡します（環境変数で渡したときはそちらが優先）。トークンはこのマシンのキーチェーンにだけ置かれ、リポジトリには入りません。
@@ -158,7 +158,7 @@ python morning_pages.py --date 240415                   # 1日だけ
 * **飲酒**: D 日の飲酒を、翌朝（D+1）のページから判定して `drinking`（`yes`/`no` とメモ）を D 日の記録に付けます。酒に関わる語（酒・ビール・飲み会・居酒屋など）を含む文が無ければ `no`（Claude は使わない）、あればその文だけを Claude に渡して判定させ、言い切れなければ `no` です。語を含む文の前後の文も渡します（「飲み会に到着。結局22:30くらいまで飲んでいた」のように、飲んだことが語の無い次の文に書かれるため）。翌朝のページが無い日は判定せず、付けません。その日のページが無い日（書かなかった日）の飲酒も、翌朝のページがあれば判定でき、`--drinking-no-page` を付けると `{pageWritten: false}` の記録として送ります。判定を手で直すときは `--mark-drinking YYMMDD [--drinking-status no] [--note …]` で、`outputs/morning_pages/drinking_overrides.json` に書きます（判定より優先）。判定は `outputs/morning_pages/` に保存して使い回し、語の一覧を変えたら `src/drinking.py` の `RULES_VERSION` を上げると判定し直します。`--no-drinking` で Claude を使いません。
 * **本文から取り出す**（2025-12-22 以前のページ。`--extract-all` で以降も）: そのページに書かれた「昨日のこと」「今日の予定」「気になったこと」を、短い箇条書きとして `claude -p` で取り出します。日報のある期間は、予定と実績を日報の6節目で読めるので、ヘッダーだけにします。ただし、画面ログが無く日報が作られなかった日（旅行中など。日報のある期間の中の日報の無い日）は、6節目が無いので本文から取り出します。
 * 2023〜2025年のフォルダは月が `Jan`〜`Dec`、2026年は数字です。どちらも読みます。
-* 取り出した結果は `outputs/morning_pages/YYYY-MM-DD.json` に1ページずつ保存し、20ページごとに送ります。途中で止まっても、もう一度実行すれば、保存済みのページは Claude を使わずに続きから送ります（`--force` でやり直し）。Claude が失敗したページは送らず、最後に一覧を出します。
+* 取り出した結果は `outputs/morning_pages/YYMM/YYYY-MM-DD.json` に1ページずつ保存し、20ページごとに送ります。途中で止まっても、もう一度実行すれば、保存済みのページは Claude を使わずに続きから送ります（`--force` でやり直し）。Claude が失敗したページは送らず、最後に一覧を出します。
 * 送るのはヘッダーの値と取り出した箇条書きだけで、本文は送りません。`--no-sync` で送りません。
 
 ### dashboard への送信
@@ -231,8 +231,8 @@ python summarize.py month 2610         # 2026年10月
 - `templates/summary_prompt_template.md`: 週・月のサマリのプロンプトのテンプレート
 - `templates/morning_prompt_template.md`: 6節目「予定と振り返り」のプロンプトのテンプレート
 - `.env.example`: dashboard への送信設定の雛形
-- `outputs/`: 生成された日報の保存先（`outputs/YYMM/` の年月フォルダ。週次サマリは `outputs/weekly/`、月次は `outputs/monthly/`）
-- `logs/`: 作業ログ保存先（`.gitignore` で Git の管理対象外）
+- `outputs/`: 生成された日報の保存先（`outputs/YYMM/` の年月フォルダ。週次サマリは `outputs/weekly/YYMM/`、月次は `outputs/monthly/`）
+- `logs/`: 作業ログ保存先（`logs/YYMM/` の年月フォルダ）（`.gitignore` で Git の管理対象外）
 - `tests/`: `pytest tests/` で実行するテスト
 
 * VS Code の検索は `.gitignore` の対象を検索しないため、`logs/` の jsonl が検索に出ません。検索に含めたいときは、ルートに `.ignore` を作って `!logs/` と書きます（`.ignore` 自体も `.gitignore` の対象なので、Git には上がりません）。
