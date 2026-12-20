@@ -10,6 +10,8 @@ import json
 import os
 import re
 
+from src.report_paths import log_path
+
 LOG_DIR = "logs"
 BLOCK_SECONDS = 30 * 60
 GAP_SECONDS = 30 * 60
@@ -26,7 +28,7 @@ DOMAIN_RE = re.compile(
 
 def load_entries(date_str, log_dir=LOG_DIR):
     """daily_log_YYYY-MM-DD.jsonl を読む。壊れた行は飛ばす。ファイルが無ければ空のリスト。"""
-    path = os.path.join(log_dir, f"daily_log_{date_str}.jsonl")
+    path = log_path(date_str, log_dir)
     if not os.path.exists(path):
         return []
     entries = []

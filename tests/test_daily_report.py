@@ -52,7 +52,8 @@ def test_invalid_combinations_exit(bad):
 
 def test_multiple_dates_continue_after_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(daily_report, "OUTPUT_DIR", str(tmp_path))
-    (tmp_path / "daily_report_2026-11-05.md").write_text("既存", encoding="utf-8")
+    (tmp_path / "daily" / "2611").mkdir(parents=True)
+    (tmp_path / "daily" / "2611" / "daily_report_2026-11-05.md").write_text("既存", encoding="utf-8")
     made = []
 
     def fake_make_report(date, _args):
@@ -135,4 +136,4 @@ def test_record_morning_pages_skips_future_and_missing_pages_without_sync(tmp_pa
     daily_report.record_morning_pages(today - datetime.timedelta(days=5), str(base), argparse.Namespace(model=None, no_sync=True))
 
     assert asked == [today, today - datetime.timedelta(days=4)]
-    assert (tmp_path / "cache" / f"{today.isoformat()}.json").exists()
+    assert (tmp_path / "cache" / f"{today:%y%m}" / f"{today.isoformat()}.json").exists()

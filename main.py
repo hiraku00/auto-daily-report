@@ -7,6 +7,7 @@ import sys
 # Ensure src is in sys.path
 sys.path.append(os.path.join(os.path.dirname(__file__), "src"))
 
+from src.report_paths import log_path
 from src.ocr_utils import get_screen_text
 from src.app_utils import get_active_window_info
 
@@ -18,10 +19,11 @@ def ensure_log_dir():
 
 def get_log_filename():
     date_str = datetime.datetime.now().strftime("%Y-%m-%d")
-    return os.path.join(LOG_DIR, f"daily_log_{date_str}.jsonl")
+    return log_path(date_str, LOG_DIR)
 
 def append_log(app_name, text):
     filename = get_log_filename()
+    os.makedirs(os.path.dirname(filename), exist_ok=True)  # 月が変わったら年月フォルダを作る
     
     timestamp = datetime.datetime.now().strftime("%H:%M:%S")
     

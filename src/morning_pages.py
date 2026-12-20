@@ -13,11 +13,12 @@ import re
 
 from src.claude_runner import run_claude
 from src.drinking import RULES_VERSION as DRINKING_RULES_VERSION, judge_drinking
+from src.report_paths import month_dir_name, report_files_by_date
 from src.morning_page import page_body, page_path
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
 DAILY_REPORT_START = datetime.date(2025, 12, 23)
-CACHE_DIR = os.path.join("outputs", "morning_pages")
+CACHE_DIR = os.path.join("cache", "morning_pages")  # Obsidian のページから取り出した結果の使い回し(成果物の outputs/ とは分ける)
 # 1ページの所要時間がこれを超えるときは、ヘッダーの書き間違い（日付をまたぐなど）として使わない
 MAX_MINUTES = 240
 # 終了時刻を書き忘れた(「8:57 ~ 9:( m)」のような)ページの所要時間。開始時刻だけ残し、終了は不明のままにする
@@ -200,7 +201,7 @@ def build_record(date, text, extraction=None):
 
 
 def cache_path(date, cache_dir=CACHE_DIR):
-    return os.path.join(cache_dir, f"{date.isoformat()}.json")
+    return os.path.join(cache_dir, f"{date:%y%m}", f"{date.isoformat()}.json")
 
 
 def load_cached(date, cache_dir=CACHE_DIR):
@@ -212,18 +213,15 @@ def load_cached(date, cache_dir=CACHE_DIR):
 
 
 def save_cached(record, cache_dir=CACHE_DIR):
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(os.path.join(cache_dir, f"{record['date']}.json"), "w", encoding="utf-8") as f:
+    path = os.path.join(cache_dir, month_dir_name(record["date"]), f"{record['date']}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=1)
 
 
 def report_dates(output_dir="outputs"):
     """outputs/ にある日報の日付の集合(YYYY-MM-DD)。"""
-    try:
-        names = os.listdir(output_dir)
-    except FileNotFoundError:
-        return set()
-    return {m.group(1) for m in (re.fullmatch(r"daily_report_(\d{4}-\d{2}-\d{2})\.md", n) for n in names) if m}
+    return set(report_files_by_date(output_dir))
 
 
 def lacks_report(date, reports):

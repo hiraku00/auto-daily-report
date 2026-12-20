@@ -38,6 +38,7 @@ token.json
 # Daily Reports and Prompts
 outputs/
 !outputs/.keep
+cache/
 *.log
 
 # OS

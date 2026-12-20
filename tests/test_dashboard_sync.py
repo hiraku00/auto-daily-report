@@ -36,9 +36,10 @@ def fake_urlopen(responses, calls):
 
 
 def write_reports(tmp_path, count):
+    (tmp_path / "daily" / "2601").mkdir(parents=True)
     for day in range(1, count + 1):
-        (tmp_path / f"daily_report_2026-01-{day:02d}.md").write_text(f"# 作業日報 26-01-{day:02d}\n", encoding="utf-8")
-    (tmp_path / "daily_report_prompt.txt").write_text("x", encoding="utf-8")
+        (tmp_path / "daily" / "2601" / f"daily_report_2026-01-{day:02d}.md").write_text(f"# 作業日報 26-01-{day:02d}\n", encoding="utf-8")
+    (tmp_path / "daily" / "2601" / "daily_report_prompt.txt").write_text("x", encoding="utf-8")
     (tmp_path / "memo.md").write_text("x", encoding="utf-8")
 
 

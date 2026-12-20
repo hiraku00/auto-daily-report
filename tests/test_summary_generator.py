@@ -66,7 +66,8 @@ def test_split_sections_keeps_titles_without_numbers():
 
 
 def write(tmp_path, day, text=REPORT):
-    (tmp_path / f"daily_report_{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
+    (tmp_path / "daily" / f"{day:%y%m}").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "daily" / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
 
 
 def test_weekly_prompt_has_stats_missing_days_and_selected_sections(tmp_path):
@@ -116,7 +117,8 @@ def test_period_round_trips_through_its_filename(tmp_path):
     (tmp_path / "monthly").mkdir()
     (tmp_path / "weekly").mkdir()
     (tmp_path / "monthly" / "monthly_2026-09.md").write_text("x", encoding="utf-8")
-    (tmp_path / "weekly" / "weekly_2026-10-12.md").write_text("x", encoding="utf-8")
+    (tmp_path / "weekly" / "2610").mkdir()
+    (tmp_path / "weekly" / "2610" / "weekly_2026-10-12.md").write_text("x", encoding="utf-8")
     (tmp_path / "weekly" / "notes.md").write_text("x", encoding="utf-8")
     assert [(p.kind, p.start) for p, _ in summary_files(str(tmp_path))] == [("month", D(2026, 9, 1)), ("week", D(2026, 10, 12))]
 
@@ -139,7 +141,8 @@ def test_due_periods_follow_sundays_and_month_ends_and_catch_up_once(tmp_path):
     # 作った後は対象にならない。日曜を作り忘れても、翌週の日報で直前の週が対象になる
     (summaries / "monthly" / "monthly_2026-09.md").write_text("x", encoding="utf-8")
     assert due(D(2026, 10, 7)) == [("week", D(2026, 9, 28))]
-    (summaries / "weekly" / "weekly_2026-09-28.md").write_text("x", encoding="utf-8")
+    (summaries / "weekly" / "2609").mkdir()
+    (summaries / "weekly" / "2609" / "weekly_2026-09-28.md").write_text("x", encoding="utf-8")
     assert due(D(2026, 10, 7)) == []
 
 
@@ -175,7 +178,7 @@ REFLECTION = """
 
 def write_with_reflection(tmp_path, day, extra=REFLECTION):
     write(tmp_path, day)
-    path = tmp_path / f"daily_report_{day:%Y-%m-%d}.md"
+    path = tmp_path / "daily" / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md"
     path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
 
 

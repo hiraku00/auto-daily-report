@@ -357,6 +357,7 @@ created: 2026-12-19
 def test_a_template_frame_is_only_an_outfit_day_and_sends_nothing_else(tmp_path, monkeypatch):
     base, cache = tmp_path / "pages", str(tmp_path / "cache")
     monkeypatch.setattr(mp, "run_claude", lambda prompt, model=None: pytest.fail("枠だけのページは Claude を使わない"))
+    monkeypatch.setattr(mp, "report_dates", lambda output_dir="outputs": set())  # 実際の outputs/ の日報に左右されない
     write_page(base, D(2026, 12, 17), FRAME.format(outfit="上:白シャツ(MB)<br>中:<br>下:カーゴショーツ(UNIQLO)"))
     record = mp.make_record(D(2026, 12, 17), str(base), cache_dir=cache, ask_drinking=False)
     assert record == {"date": "2026-12-17", "outfitOnly": True, "yesterday": [], "plan": [], "notes": [], "extracted": False,

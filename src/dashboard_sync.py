@@ -16,6 +16,8 @@ from urllib.request import Request, urlopen
 import certifi
 from dotenv import load_dotenv
 
+from src.report_paths import report_files_by_date
+
 OUTPUT_DIR = "outputs"
 ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
 # dashboard 側の上限（1リクエスト20件）に合わせる
@@ -31,13 +33,7 @@ class DashboardSyncError(RuntimeError):
 
 def report_files(output_dir=OUTPUT_DIR, dates=None):
     """outputs/ にある日報を (日付, パス) の日付順で返す。dates を渡すとその日付だけ。"""
-    if not os.path.isdir(output_dir):
-        return []
-    found = {}
-    for name in os.listdir(output_dir):
-        match = REPORT_FILE_RE.match(name)
-        if match:
-            found[match.group(1)] = os.path.join(output_dir, name)
+    found = report_files_by_date(output_dir)
     if dates is not None:
         missing = sorted(set(dates) - set(found))
         if missing:

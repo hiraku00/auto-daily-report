@@ -16,7 +16,8 @@ DATE = "2026-10-21"
 
 
 def write_log(tmp_path, entries):
-    path = tmp_path / f"daily_log_{DATE}.jsonl"
+    (tmp_path / "2610").mkdir(exist_ok=True)
+    path = tmp_path / "2610" / f"daily_log_{DATE}.jsonl"
     with open(path, "w", encoding="utf-8") as f:
         for entry in entries:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
