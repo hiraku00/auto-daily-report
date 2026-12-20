@@ -187,8 +187,8 @@ def test_morning_only_rewrites_only_section6(tmp_path, monkeypatch):
     write_page(pages, DATE, PLAN_PAGE)
     write_page(pages, DATE + datetime.timedelta(days=1), RETRO_PAGE)
     outputs = tmp_path / "outputs"
-    (outputs / "2603").mkdir(parents=True)
-    (outputs / "2603" / "daily_report_2026-03-10.md").write_text(REPORT, encoding="utf-8")
+    (outputs / "daily" / "2603").mkdir(parents=True)
+    (outputs / "daily" / "2603" / "daily_report_2026-03-10.md").write_text(REPORT, encoding="utf-8")
     monkeypatch.setattr(daily_report, "OUTPUT_DIR", str(outputs))
     monkeypatch.setattr(daily_report, "morning_page_dir", lambda: str(pages))
     prompts = []
@@ -196,7 +196,7 @@ def test_morning_only_rewrites_only_section6(tmp_path, monkeypatch):
 
     daily_report.add_morning_only(DATE, cli_args(morning_only=True))
 
-    saved = (outputs / "2603" / "daily_report_2026-03-10.md").read_text(encoding="utf-8")
+    saved = (outputs / "daily" / "2603" / "daily_report_2026-03-10.md").read_text(encoding="utf-8")
     assert saved.startswith(REPORT.rstrip())
     assert saved.endswith("- 図書館 → 行った\n")
     assert len(prompts) == 1
@@ -213,7 +213,7 @@ def test_report_is_kept_when_section6_fails(tmp_path, monkeypatch):
 
     daily_report.make_report(DATE, cli_args())
 
-    saved = (outputs / "2603" / "daily_report_2026-03-10.md").read_text(encoding="utf-8")
+    saved = (outputs / "daily" / "2603" / "daily_report_2026-03-10.md").read_text(encoding="utf-8")
     assert "## 5. 作業中だったファイル" in saved and SECTION_HEADING not in saved
 
 

@@ -52,8 +52,8 @@ def test_invalid_combinations_exit(bad):
 
 def test_multiple_dates_continue_after_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(daily_report, "OUTPUT_DIR", str(tmp_path))
-    (tmp_path / "2611").mkdir()
-    (tmp_path / "2611" / "daily_report_2026-11-05.md").write_text("既存", encoding="utf-8")
+    (tmp_path / "daily" / "2611").mkdir(parents=True)
+    (tmp_path / "daily" / "2611" / "daily_report_2026-11-05.md").write_text("既存", encoding="utf-8")
     made = []
 
     def fake_make_report(date, _args):

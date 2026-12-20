@@ -66,8 +66,8 @@ def test_split_sections_keeps_titles_without_numbers():
 
 
 def write(tmp_path, day, text=REPORT):
-    (tmp_path / f"{day:%y%m}").mkdir(exist_ok=True)
-    (tmp_path / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
+    (tmp_path / "daily" / f"{day:%y%m}").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "daily" / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md").write_text(text, encoding="utf-8")
 
 
 def test_weekly_prompt_has_stats_missing_days_and_selected_sections(tmp_path):
@@ -178,7 +178,7 @@ REFLECTION = """
 
 def write_with_reflection(tmp_path, day, extra=REFLECTION):
     write(tmp_path, day)
-    path = tmp_path / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md"
+    path = tmp_path / "daily" / f"{day:%y%m}" / f"daily_report_{day:%Y-%m-%d}.md"
     path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
 
 
