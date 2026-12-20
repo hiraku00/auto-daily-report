@@ -7,6 +7,7 @@ from src.claude_runner import ClaudeError, run_claude
 from src.dashboard_sync import DashboardSyncError, send_morning_pages, send_reports
 from src.morning_page import DIR_ENV, load_morning_context, morning_page_dir
 from src.morning_pages import make_record
+from src.report_paths import report_path as _report_path
 from src.reflection import append_reflection, build_reflection_prompt, extract_reflection
 from src.report_generator import ReportError, build_prompt, finish_report
 from src.summary_generator import due_periods
@@ -44,7 +45,7 @@ def target_dates(args):
 
 
 def report_path(date):
-    return os.path.join(OUTPUT_DIR, f"daily_report_{date.isoformat()}.md")
+    return _report_path(date, OUTPUT_DIR)
 
 
 def morning_dir(args):
@@ -78,7 +79,7 @@ def add_reflection(date, report, base, model=None, raw=False):
 
 
 def save_and_sync(date, path, report, args):
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(report)
     print(f"日報を保存しました: {path}")

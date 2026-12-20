@@ -13,6 +13,7 @@ import re
 
 from src.claude_runner import run_claude
 from src.drinking import RULES_VERSION as DRINKING_RULES_VERSION, judge_drinking
+from src.report_paths import report_files_by_date
 from src.morning_page import page_body, page_path
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
@@ -219,11 +220,7 @@ def save_cached(record, cache_dir=CACHE_DIR):
 
 def report_dates(output_dir="outputs"):
     """outputs/ にある日報の日付の集合(YYYY-MM-DD)。"""
-    try:
-        names = os.listdir(output_dir)
-    except FileNotFoundError:
-        return set()
-    return {m.group(1) for m in (re.fullmatch(r"daily_report_(\d{4}-\d{2}-\d{2})\.md", n) for n in names) if m}
+    return set(report_files_by_date(output_dir))
 
 
 def lacks_report(date, reports):

@@ -11,6 +11,7 @@ import re
 
 from src.claude_runner import run_claude
 from src.reflection_stats import SECTION_TITLE as REFLECTION_TITLE, notes_digest, reflection_stats
+from src.report_paths import report_path
 from src.report_generator import ReportError, extract_body
 
 OUTPUT_DIR = "outputs"
@@ -92,7 +93,7 @@ def load_reports(period, output_dir=OUTPUT_DIR):
     """期間内にある日報を {date: Markdown} で返す(無い日は含めない)。"""
     reports = {}
     for day in period.days():
-        path = os.path.join(output_dir, f"daily_report_{day:%Y-%m-%d}.md")
+        path = report_path(day, output_dir)
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
                 reports[day] = f.read()

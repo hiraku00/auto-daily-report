@@ -93,7 +93,7 @@ python daily_report.py --from 261020 --to 261024
 2. `claude -p` にプロンプトを渡し、日報の本文（`## 1.`〜`## 5.`）を書かせます（1〜2分程度）。
 3. 見出しを付けます。
 4. `MORNING_PAGE_DIR` があれば、できた日報とモーニングページを `claude -p` に渡し、6節目「予定と振り返り」だけを書かせて末尾に付けます（下の「モーニングページの6節目」）。書けなくても1〜5節の日報はそのまま保存します。
-5. `outputs/daily_report_YYYY-MM-DD.md` に保存し、dashboard へ送ります（`.env` が未設定、または送信に失敗しても日報は保存されたままです。`--no-sync` で送信しません）。
+5. `outputs/YYMM/daily_report_YYYY-MM-DD.md`（例: 2026年12月なら `outputs/2612/`。月が変わると自動でフォルダを作る）に保存し、dashboard へ送ります（`.env` が未設定、または送信に失敗しても日報は保存されたままです。`--no-sync` で送信しません）。
 6. `MORNING_PAGE_DIR` があれば、翌朝（D+1）のモーニングページの記録（時間・場所・服装・文字数）も作り、dashboard の「モーニングページ」画面へ送ります（下の「モーニングページ1枚ごとの記録」）。`--morning-only` で6節目を付け直したときも作り直すので、翌朝のページを書き足した後の時間・文字数が反映されます。
 7. 日曜の日報ならその週、月末の日報ならその月のサマリを作って dashboard へ送ります（下の「週・月のサマリ」）。その日の日報を作り忘れても、次に日報を作ったときに、終わった直前の週・月のサマリがまだ無ければ作ります。`--no-summary` で作りません。
 
@@ -185,7 +185,7 @@ python sync_dashboard.py --delete 261022 261023    # 複数の日付をまとめ
 ```
 
 * 日報の本文と一緒に、作業項目・アプリ使用状況・時間帯・知見・タグと、上書き前の原本（改訂）も消えます。元に戻せないので、先に `--dry-run` で日付を確かめてください。
-* 消すのは dashboard 側だけです。手元の `outputs/daily_report_YYYY-MM-DD.md` は残るので、不要ならファイルも消してください。残したまま `--all` を実行すると、その日報はもう一度送られます。
+* 消すのは dashboard 側だけです。手元の `outputs/YYMM/daily_report_YYYY-MM-DD.md` は残るので、不要ならファイルも消してください。残したまま `--all` を実行すると、その日報はもう一度送られます。
 * dashboard に無い日付は `not found` と表示するだけで、エラーにはしません。日付ごとに `deleted` / `not found` を表示し、最後に件数をまとめます。
 * 全件を消す事故を防ぐため、`--all` と一緒には使えません。
 * 日付を直して作り直すときは、間違った日付を `--delete` で消してから、`python daily_report.py --date YYMMDD` で正しい日付の日報を作ります。
@@ -231,7 +231,7 @@ python summarize.py month 2610         # 2026年10月
 - `templates/summary_prompt_template.md`: 週・月のサマリのプロンプトのテンプレート
 - `templates/morning_prompt_template.md`: 6節目「予定と振り返り」のプロンプトのテンプレート
 - `.env.example`: dashboard への送信設定の雛形
-- `outputs/`: 生成された日報の保存先（週次サマリは `outputs/weekly/`、月次は `outputs/monthly/`）
+- `outputs/`: 生成された日報の保存先（`outputs/YYMM/` の年月フォルダ。週次サマリは `outputs/weekly/`、月次は `outputs/monthly/`）
 - `logs/`: 作業ログ保存先（`.gitignore` で Git の管理対象外）
 - `tests/`: `pytest tests/` で実行するテスト
 
