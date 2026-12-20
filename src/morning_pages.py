@@ -18,7 +18,7 @@ from src.morning_page import page_body, page_path
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
 DAILY_REPORT_START = datetime.date(2025, 12, 23)
-CACHE_DIR = os.path.join("outputs", "morning_pages")
+CACHE_DIR = os.path.join("data", "morning_pages")  # 成果物(outputs/)ではなく、日報づくりの途中データ
 # 1ページの所要時間がこれを超えるときは、ヘッダーの書き間違い（日付をまたぐなど）として使わない
 MAX_MINUTES = 240
 # 終了時刻を書き忘れた(「8:57 ~ 9:( m)」のような)ページの所要時間。開始時刻だけ残し、終了は不明のままにする
