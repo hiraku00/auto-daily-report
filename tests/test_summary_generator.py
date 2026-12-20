@@ -117,7 +117,8 @@ def test_period_round_trips_through_its_filename(tmp_path):
     (tmp_path / "monthly").mkdir()
     (tmp_path / "weekly").mkdir()
     (tmp_path / "monthly" / "monthly_2026-09.md").write_text("x", encoding="utf-8")
-    (tmp_path / "weekly" / "weekly_2026-10-12.md").write_text("x", encoding="utf-8")
+    (tmp_path / "weekly" / "2610").mkdir()
+    (tmp_path / "weekly" / "2610" / "weekly_2026-10-12.md").write_text("x", encoding="utf-8")
     (tmp_path / "weekly" / "notes.md").write_text("x", encoding="utf-8")
     assert [(p.kind, p.start) for p, _ in summary_files(str(tmp_path))] == [("month", D(2026, 9, 1)), ("week", D(2026, 10, 12))]
 
@@ -140,7 +141,8 @@ def test_due_periods_follow_sundays_and_month_ends_and_catch_up_once(tmp_path):
     # 作った後は対象にならない。日曜を作り忘れても、翌週の日報で直前の週が対象になる
     (summaries / "monthly" / "monthly_2026-09.md").write_text("x", encoding="utf-8")
     assert due(D(2026, 10, 7)) == [("week", D(2026, 9, 28))]
-    (summaries / "weekly" / "weekly_2026-09-28.md").write_text("x", encoding="utf-8")
+    (summaries / "weekly" / "2609").mkdir()
+    (summaries / "weekly" / "2609" / "weekly_2026-09-28.md").write_text("x", encoding="utf-8")
     assert due(D(2026, 10, 7)) == []
 
 

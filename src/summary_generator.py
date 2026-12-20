@@ -213,8 +213,11 @@ def finish_summary(header, response):
 
 
 def summary_path(period, summary_root=OUTPUT_DIR):
-    """週は outputs/weekly/、月は outputs/monthly/ に置く。"""
-    return os.path.join(summary_root, SUMMARY_SUBDIRS[period.kind], period.filename)
+    """週は outputs/weekly/YYMM/、月は outputs/monthly/ に置く。"""
+    parts = [summary_root, SUMMARY_SUBDIRS[period.kind]]
+    if period.kind == "week":
+        parts.append(f"{period.start:%y%m}")  # 週は開始日の年月フォルダ。月次は月1本なので分けない
+    return os.path.join(*parts, period.filename)
 
 
 def summary_files(summary_root=OUTPUT_DIR):
@@ -223,7 +226,8 @@ def summary_files(summary_root=OUTPUT_DIR):
     for subdir in SUMMARY_SUBDIRS.values():
         directory = os.path.join(summary_root, subdir)
         if os.path.isdir(directory):
-            found += [(Period.from_filename(name), os.path.join(directory, name)) for name in os.listdir(directory)]
+            for dirpath, _, names in os.walk(directory):
+                found += [(Period.from_filename(name), os.path.join(dirpath, name)) for name in names]
     return sorted(((p, path) for p, path in found if p), key=lambda item: (item[0].kind, item[0].start))
 
 

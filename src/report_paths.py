@@ -16,6 +16,16 @@ def report_path(date, output_dir="outputs"):
     return os.path.join(output_dir, f"{date:%y%m}", report_filename(date))
 
 
+def month_dir_name(date_str):
+    """'2026-12-20' → '2612'。"""
+    return f"{date_str[2:4]}{date_str[5:7]}"
+
+
+def log_path(date_str, log_dir="logs"):
+    """作業ログ。logs/YYMM/daily_log_YYYY-MM-DD.jsonl。"""
+    return os.path.join(log_dir, month_dir_name(date_str), f"daily_log_{date_str}.jsonl")
+
+
 def report_files_by_date(output_dir="outputs"):
     """年月フォルダの中にある日報を {YYYY-MM-DD: パス} で返す。"""
     found = {}

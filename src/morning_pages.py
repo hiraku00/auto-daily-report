@@ -13,7 +13,7 @@ import re
 
 from src.claude_runner import run_claude
 from src.drinking import RULES_VERSION as DRINKING_RULES_VERSION, judge_drinking
-from src.report_paths import report_files_by_date
+from src.report_paths import month_dir_name, report_files_by_date
 from src.morning_page import page_body, page_path
 
 # 作業日報(画面記録)の最初の日。これより前のページだけ、本文から取り出す
@@ -201,7 +201,7 @@ def build_record(date, text, extraction=None):
 
 
 def cache_path(date, cache_dir=CACHE_DIR):
-    return os.path.join(cache_dir, f"{date.isoformat()}.json")
+    return os.path.join(cache_dir, f"{date:%y%m}", f"{date.isoformat()}.json")
 
 
 def load_cached(date, cache_dir=CACHE_DIR):
@@ -213,8 +213,9 @@ def load_cached(date, cache_dir=CACHE_DIR):
 
 
 def save_cached(record, cache_dir=CACHE_DIR):
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(os.path.join(cache_dir, f"{record['date']}.json"), "w", encoding="utf-8") as f:
+    path = os.path.join(cache_dir, month_dir_name(record["date"]), f"{record['date']}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False, indent=1)
 
 

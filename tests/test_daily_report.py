@@ -136,4 +136,4 @@ def test_record_morning_pages_skips_future_and_missing_pages_without_sync(tmp_pa
     daily_report.record_morning_pages(today - datetime.timedelta(days=5), str(base), argparse.Namespace(model=None, no_sync=True))
 
     assert asked == [today, today - datetime.timedelta(days=4)]
-    assert (tmp_path / "cache" / f"{today.isoformat()}.json").exists()
+    assert (tmp_path / "cache" / f"{today:%y%m}" / f"{today.isoformat()}.json").exists()

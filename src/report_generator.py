@@ -5,6 +5,7 @@ import os
 import re
 
 from src.calendar_utils import get_todays_events
+from src.report_paths import log_path
 from src.log_digest import app_counts, build_digest, build_header, find_gaps, load_entries
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates", "report_prompt_template.md")
@@ -34,7 +35,7 @@ def build_prompt(date_str, log_dir="logs", calendar_text=None):
     """(日報の見出し3行, Claudeに渡すプロンプト) を返す。"""
     entries = load_entries(date_str, log_dir)
     if not entries:
-        raise ReportError(f"{date_str} の作業ログ（{log_dir}/daily_log_{date_str}.jsonl）がありません")
+        raise ReportError(f"{date_str} の作業ログ（{log_path(date_str, log_dir)}）がありません")
 
     header = build_header(date_str, entries)
     gaps = find_gaps(entries)
